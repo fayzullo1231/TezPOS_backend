@@ -337,23 +337,54 @@ def compute_tenant_open_summary(tenant) -> dict | None:
     return merged
 
 
-def suggested_opening_balances(tenant) -> tuple[Decimal, Decimal]:
-    """Oxirgi yopilgan smenaning kutilgan qoldig'i (taklif)."""
+def suggested_opening_balances(tenant) -> dict[str, Decimal]:
+    """Oxirgi yopilgan smenaning kutilgan qoldig'i (taklif).
+
+    Naqd / terminal / USD / karta — yopilgandagi sanash keyingi ochishga o'tadi.
+    """
+    zero = Decimal("0")
     last_closed = (
         Shift.objects.filter(tenant=tenant, status=Shift.STATUS_CLOSED)
         .order_by("-closed_at")
         .first()
     )
     if not last_closed:
-        return Decimal("0"), Decimal("0")
+        return {
+            "cash": zero,
+            "terminal": zero,
+            "usd": zero,
+            "usd_rate": zero,
+            "card": zero,
+        }
     # Agar sanagan yopish saqlangan bo'lsa — keyingi ochish uchun shuni taklif qilamiz
-    if last_closed.closing_cash is not None or last_closed.closing_terminal is not None:
-        return _dec(last_closed.closing_cash), _dec(last_closed.closing_terminal)
+    if (
+        last_closed.closing_cash is not None
+        or last_closed.closing_terminal is not None
+        or last_closed.closing_usd is not None
+        or last_closed.closing_card is not None
+    ):
+        return {
+            "cash": _dec(last_closed.closing_cash),
+            "terminal": _dec(last_closed.closing_terminal),
+            "usd": _dec(last_closed.closing_usd),
+            "usd_rate": _dec(last_closed.closing_usd_rate),
+            "card": _dec(last_closed.closing_card),
+        }
     summary = compute_shift_summary(last_closed)
-    return _dec(summary["expected_cash"]), _dec(summary["expected_terminal"])
+    return {
+        "cash": _dec(summary["expected_cash"]),
+        "terminal": _dec(summary["expected_terminal"]),
+        "usd": _dec(getattr(last_closed, "opening_usd", 0)),
+        "usd_rate": _dec(getattr(last_closed, "opening_usd_rate", 0)),
+        "card": _dec(getattr(last_closed, "opening_card", 0)),
+    }
 
 
-def default_opening_balances(tenant) -> tuple[Decimal, Decimal]:
-    return _dec(getattr(tenant, "default_opening_cash", 0)), _dec(
-        getattr(tenant, "default_opening_terminal", 0)
-    )
+def default_opening_balances(tenant) -> dict[str, Decimal]:
+    return {
+        "cash": _dec(getattr(tenant, "default_opening_cash", 0)),
+        "terminal": _dec(getattr(tenant, "default_opening_terminal", 0)),
+        "usd": _dec(getattr(tenant, "default_opening_usd", 0)),
+        "usd_rate": _dec(getattr(tenant, "default_opening_usd_rate", 0)),
+        "card": _dec(getattr(tenant, "default_opening_card", 0)),
+    }

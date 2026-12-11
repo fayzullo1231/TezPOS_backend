@@ -164,6 +164,39 @@ class ShiftCashLogicTests(TestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(_dec(r.data["opening_cash"]), _dec("77777"))
 
+    def test_close_and_open_carries_usd_and_card(self):
+        r = self.client.post(
+            "/api/auth/shift/close/",
+            {
+                "closing_cash": "133627000",
+                "closing_terminal": "33021400",
+                "closing_usd": "3665",
+                "closing_usd_rate": "12100",
+                "closing_card": "6905400",
+                "variance_reason": "Kun oxiri sanash",
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.shift.refresh_from_db()
+        self.assertEqual(_dec(self.shift.closing_usd), _dec("3665"))
+        self.assertEqual(_dec(self.shift.closing_usd_rate), _dec("12100"))
+        self.assertEqual(_dec(self.shift.closing_card), _dec("6905400"))
+
+        preview = self.client.get("/api/auth/shift/preview/")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(_dec(preview.data["suggested_usd"]), _dec("3665"))
+        self.assertEqual(_dec(preview.data["suggested_usd_rate"]), _dec("12100"))
+        self.assertEqual(_dec(preview.data["suggested_card"]), _dec("6905400"))
+
+        opened = self.client.post("/api/auth/shift/open/", {}, format="json")
+        self.assertEqual(opened.status_code, 201)
+        self.assertEqual(_dec(opened.data["opening_cash"]), _dec("133627000"))
+        self.assertEqual(_dec(opened.data["opening_terminal"]), _dec("33021400"))
+        self.assertEqual(_dec(opened.data["opening_usd"]), _dec("3665"))
+        self.assertEqual(_dec(opened.data["opening_usd_rate"]), _dec("12100"))
+        self.assertEqual(_dec(opened.data["opening_card"]), _dec("6905400"))
+
     def test_pay_debt_attaches_shift(self):
         r = self.client.post(
             f"/api/sales/customers/{self.customer.id}/pay-debt/",

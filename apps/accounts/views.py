@@ -256,8 +256,8 @@ class ShiftPreviewView(APIView):
             ).aggregate(s=Sum("total"))
             other_sales_total = agg["s"] or Decimal("0")
 
-        suggested_cash, suggested_terminal = suggested_opening_balances(tenant)
-        default_cash, default_terminal = default_opening_balances(tenant)
+        suggested = suggested_opening_balances(tenant)
+        defaults = default_opening_balances(tenant)
 
         my_shift_data = None
         my_summary = None
@@ -289,12 +289,21 @@ class ShiftPreviewView(APIView):
                 "other_shift_open": other_shift_open,
                 "other_sales_total": str(other_sales_total),
                 # Eski klientlar uchun: taklif = oxirgi kutilgan
-                "terminal_balance": str(suggested_terminal),
-                "cash_balance": str(suggested_cash),
-                "suggested_cash": str(suggested_cash),
-                "suggested_terminal": str(suggested_terminal),
-                "default_cash": str(default_cash),
-                "default_terminal": str(default_terminal),
+                "terminal_balance": str(suggested["terminal"]),
+                "cash_balance": str(suggested["cash"]),
+                "usd_balance": str(suggested["usd"]),
+                "usd_rate": str(suggested["usd_rate"]),
+                "card_balance": str(suggested["card"]),
+                "suggested_cash": str(suggested["cash"]),
+                "suggested_terminal": str(suggested["terminal"]),
+                "suggested_usd": str(suggested["usd"]),
+                "suggested_usd_rate": str(suggested["usd_rate"]),
+                "suggested_card": str(suggested["card"]),
+                "default_cash": str(defaults["cash"]),
+                "default_terminal": str(defaults["terminal"]),
+                "default_usd": str(defaults["usd"]),
+                "default_usd_rate": str(defaults["usd_rate"]),
+                "default_card": str(defaults["card"]),
                 "my_shift": display_shift,
                 "my_summary": display_summary,
                 "my_summary_only": my_summary,
@@ -315,7 +324,7 @@ class ShiftOpenView(APIView):
             return Response(ShiftSerializer(existing).data)
 
         tenant = request.user.tenant
-        suggested_cash, suggested_terminal = suggested_opening_balances(tenant)
+        suggested = suggested_opening_balances(tenant)
         body = request.data if isinstance(request.data, dict) else {}
         ser = ShiftOpenSerializer(data=body)
         if not ser.is_valid():
@@ -326,19 +335,37 @@ class ShiftOpenView(APIView):
         # Yangi klient: confirm_opening yoki opening_* yuboradi (0 ham mumkin)
         confirm = bool(data.get("confirm_opening"))
         has_opening_keys = any(
-            k in body for k in ("opening_cash", "opening_terminal", "confirm_opening")
+            k in body
+            for k in (
+                "opening_cash",
+                "opening_terminal",
+                "opening_usd",
+                "opening_usd_rate",
+                "opening_card",
+                "confirm_opening",
+            )
         )
         if confirm or has_opening_keys:
             opening_cash = data.get("opening_cash", Decimal("0"))
             opening_terminal = data.get("opening_terminal", Decimal("0"))
+            opening_usd = data.get("opening_usd", Decimal("0"))
+            opening_usd_rate = data.get("opening_usd_rate", Decimal("0"))
+            opening_card = data.get("opening_card", Decimal("0"))
         else:
-            opening_cash, opening_terminal = suggested_cash, suggested_terminal
+            opening_cash = suggested["cash"]
+            opening_terminal = suggested["terminal"]
+            opening_usd = suggested["usd"]
+            opening_usd_rate = suggested["usd_rate"]
+            opening_card = suggested["card"]
 
         shift = Shift.objects.create(
             tenant=tenant,
             user=request.user,
             opening_cash=opening_cash or Decimal("0"),
             opening_terminal=opening_terminal or Decimal("0"),
+            opening_usd=opening_usd or Decimal("0"),
+            opening_usd_rate=opening_usd_rate or Decimal("0"),
+            opening_card=opening_card or Decimal("0"),
         )
         return Response(ShiftSerializer(shift).data, status=status.HTTP_201_CREATED)
 
@@ -482,7 +509,16 @@ class ShiftCloseView(APIView):
 
         # Eski klient: {} → sanangan = kutilgan (tafovut 0)
         has_close_keys = any(
-            k in body for k in ("closing_cash", "closing_terminal", "actual_cash", "actual_terminal")
+            k in body
+            for k in (
+                "closing_cash",
+                "closing_terminal",
+                "closing_usd",
+                "closing_usd_rate",
+                "closing_card",
+                "actual_cash",
+                "actual_terminal",
+            )
         )
         if has_close_keys:
             closing_cash = data.get("closing_cash")
@@ -495,11 +531,26 @@ class ShiftCloseView(APIView):
                 closing_cash = check_cash
             if closing_terminal is None:
                 closing_terminal = check_term
+            closing_usd = data.get("closing_usd")
+            closing_usd_rate = data.get("closing_usd_rate")
+            closing_card = data.get("closing_card")
+            if closing_usd is None:
+                closing_usd = shift.opening_usd
+            if closing_usd_rate is None:
+                closing_usd_rate = shift.opening_usd_rate
+            if closing_card is None:
+                closing_card = shift.opening_card
         else:
             closing_cash, closing_terminal = check_cash, check_term
+            closing_usd = shift.opening_usd
+            closing_usd_rate = shift.opening_usd_rate
+            closing_card = shift.opening_card
 
         closing_cash = Decimal(str(closing_cash or 0))
         closing_terminal = Decimal(str(closing_terminal or 0))
+        closing_usd = Decimal(str(closing_usd or 0))
+        closing_usd_rate = Decimal(str(closing_usd_rate or 0))
+        closing_card = Decimal(str(closing_card or 0))
         # Kanal bo‘yicha farq saqlanadi, lekin sabab faqat JAMI uchun talab qilinadi
         variance_cash = closing_cash - check_cash
         variance_terminal = closing_terminal - check_term
@@ -525,6 +576,9 @@ class ShiftCloseView(APIView):
         shift.closed_at = now
         shift.closing_cash = closing_cash
         shift.closing_terminal = closing_terminal
+        shift.closing_usd = closing_usd
+        shift.closing_usd_rate = closing_usd_rate
+        shift.closing_card = closing_card
         shift.variance_cash = variance_cash
         shift.variance_terminal = variance_terminal
         shift.variance_reason = reason
@@ -535,6 +589,9 @@ class ShiftCloseView(APIView):
                 "closed_at",
                 "closing_cash",
                 "closing_terminal",
+                "closing_usd",
+                "closing_usd_rate",
+                "closing_card",
                 "variance_cash",
                 "variance_terminal",
                 "variance_reason",
@@ -556,6 +613,9 @@ class ShiftCloseView(APIView):
                 other.closed_at = now
                 other.closing_cash = oc
                 other.closing_terminal = ot
+                other.closing_usd = other.opening_usd
+                other.closing_usd_rate = other.opening_usd_rate
+                other.closing_card = other.opening_card
                 other.variance_cash = Decimal("0")
                 other.variance_terminal = Decimal("0")
                 other.variance_reason = (
@@ -568,6 +628,9 @@ class ShiftCloseView(APIView):
                         "closed_at",
                         "closing_cash",
                         "closing_terminal",
+                        "closing_usd",
+                        "closing_usd_rate",
+                        "closing_card",
                         "variance_cash",
                         "variance_terminal",
                         "variance_reason",
@@ -578,6 +641,9 @@ class ShiftCloseView(APIView):
         summary = compute_shift_summary(shift)
         summary["closing_cash"] = str(closing_cash)
         summary["closing_terminal"] = str(closing_terminal)
+        summary["closing_usd"] = str(closing_usd)
+        summary["closing_usd_rate"] = str(closing_usd_rate)
+        summary["closing_card"] = str(closing_card)
         summary["closing_total"] = str(closing_cash + closing_terminal)
         summary["variance_cash"] = str(variance_cash)
         summary["variance_terminal"] = str(variance_terminal)
