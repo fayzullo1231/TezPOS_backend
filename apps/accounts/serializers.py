@@ -365,6 +365,15 @@ class ShiftOpenSerializer(serializers.Serializer):
     opening_terminal = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False, default=Decimal("0")
     )
+    opening_usd = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, default=Decimal("0")
+    )
+    opening_usd_rate = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, default=Decimal("0")
+    )
+    opening_card = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, default=Decimal("0")
+    )
     confirm_opening = serializers.BooleanField(required=False, default=False)
 
 
@@ -373,6 +382,15 @@ class ShiftCloseSerializer(serializers.Serializer):
         max_digits=14, decimal_places=2, required=False, allow_null=True
     )
     closing_terminal = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True
+    )
+    closing_usd = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True
+    )
+    closing_usd_rate = serializers.DecimalField(
+        max_digits=14, decimal_places=2, required=False, allow_null=True
+    )
+    closing_card = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False, allow_null=True
     )
     actual_cash = serializers.DecimalField(
@@ -396,8 +414,14 @@ class ShiftSerializer(serializers.ModelSerializer):
             "status",
             "opening_cash",
             "opening_terminal",
+            "opening_usd",
+            "opening_usd_rate",
+            "opening_card",
             "closing_cash",
             "closing_terminal",
+            "closing_usd",
+            "closing_usd_rate",
+            "closing_card",
             "variance_cash",
             "variance_terminal",
             "variance_reason",
@@ -409,6 +433,9 @@ class ShiftSerializer(serializers.ModelSerializer):
             "status",
             "closing_cash",
             "closing_terminal",
+            "closing_usd",
+            "closing_usd_rate",
+            "closing_card",
             "variance_cash",
             "variance_terminal",
             "variance_reason",

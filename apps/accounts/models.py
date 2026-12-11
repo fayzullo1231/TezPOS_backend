@@ -20,6 +20,11 @@ class Tenant(models.Model):
     default_opening_terminal = models.DecimalField(
         max_digits=14, decimal_places=2, default=0
     )
+    default_opening_usd = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    default_opening_usd_rate = models.DecimalField(
+        max_digits=14, decimal_places=2, default=0
+    )
+    default_opening_card = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -115,10 +120,22 @@ class Shift(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OPEN)
     opening_cash = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     opening_terminal = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    opening_usd = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    opening_usd_rate = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    opening_card = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     closing_cash = models.DecimalField(
         max_digits=14, decimal_places=2, null=True, blank=True
     )
     closing_terminal = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    closing_usd = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    closing_usd_rate = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True
+    )
+    closing_card = models.DecimalField(
         max_digits=14, decimal_places=2, null=True, blank=True
     )
     variance_cash = models.DecimalField(
