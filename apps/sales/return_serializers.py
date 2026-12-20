@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -8,6 +8,7 @@ from apps.catalog.fifo import create_return_batch, stock_snapshot
 from apps.catalog.models import Product
 
 from .debt_utils import apply_customer_debt_delta, resolve_customer
+from .idempotency import normalize_client_id, replay_existing
 from .models import SaleReturn, SaleReturnItem
 
 
@@ -79,14 +80,41 @@ class SaleReturnSerializer(serializers.ModelSerializer):
         return getattr(obj, "_stock_updates", [])
 
     def create(self, validated_data):
+        try:
+            return self._create_return(validated_data)
+        except IntegrityError:
+            client_id = normalize_client_id(validated_data.get("client_id"))
+            existing = SaleReturn.objects.filter(
+                tenant=self.context["request"].user.tenant, client_id=client_id
+            ).first()
+            if not client_id or existing is None:
+                raise
+            return self._replay_return(existing)
+
+    def _replay_return(self, sale_return):
+        pids = list(sale_return.items.values_list("product_id", flat=True))
+        sale_return._stock_updates = stock_snapshot(
+            Product.objects.filter(tenant=sale_return.tenant, id__in=pids)
+        )
+        sale_return._idempotent_replay = True
+        return sale_return
+
+    def _create_return(self, validated_data):
         items_data = validated_data.pop("items", [])
         customer_id = validated_data.pop("customer_id", None)
         request = self.context["request"]
         tenant = request.user.tenant
         user = validated_data.pop("user", None) or request.user
         shift = validated_data.pop("shift", None)
+        client_id = normalize_client_id(validated_data.get("client_id"))
+        if client_id:
+            validated_data["client_id"] = client_id
 
         with transaction.atomic():
+            existing = replay_existing(SaleReturn, tenant, client_id)
+            if existing:
+                return self._replay_return(existing)
+
             customer = resolve_customer(
                 tenant,
                 customer=validated_data.get("customer"),

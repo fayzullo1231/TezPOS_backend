@@ -51,7 +51,7 @@ class StockReceiptViewSet(TenantMixin, viewsets.ModelViewSet):
         receipt = serializer.save()
         return Response(
             StockReceiptReadSerializer(receipt).data,
-            status=201,
+            status=200 if getattr(receipt, "_idempotent_replay", False) else 201,
         )
 
 

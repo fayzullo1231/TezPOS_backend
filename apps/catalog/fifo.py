@@ -226,10 +226,13 @@ def consume_fifo(
         .filter(product_id=product.pk, qty_remaining__gt=0)
         .order_by("received_at", "batch_number", "created_at")
     )
-    available = sum((_d(b.qty_remaining) for b in batches), ZERO)
+    # Kassada ko'rinadigan qoldiq — Product.quantity. allow_negative=False
+    # bo'lsa sotuv shu qoldiqdan oshmaydi. Kassa sotuvi allow_negative=True:
+    # qoldiq yetmasa ham ayiriladi va manfiy bo'lib kamayishda davom etadi.
+    sellable = before if before > ZERO else ZERO
 
-    if not allow_negative and qty > available:
-        raise InsufficientStockError(product, available, qty)
+    if not allow_negative and qty > sellable:
+        raise InsufficientStockError(product, sellable, qty)
 
     remaining = qty
     allocations: list[dict] = []
@@ -270,6 +273,21 @@ def consume_fifo(
             }
         )
         remaining -= take
+
+    # Partiya yetmasa ham sotilgan dona harakat jurnaliga to'liq yoziladi.
+    if remaining > ZERO:
+        _log_movement(
+            tenant=product.tenant,
+            product=product,
+            batch=None,
+            movement_type=StockMovement.TYPE_SALE,
+            quantity=remaining,
+            unit_cost=_d(product.cost_price),
+            reference_type=reference_type,
+            reference_id=reference_id or (sale_item.id if sale_item else None),
+            note="Partiyasiz chiqim",
+        )
+        remaining = ZERO
 
     # Yakuniy qoldiq = sotuvdan oldingi qoldiq − sotilgan miqdor (partiyalar
     # yig'indisidan qayta hisoblanmaydi: 13 bo'lsa 13 sotilsa 0, 0−1 = −1).
@@ -432,11 +450,26 @@ def set_stock_absolute(
     """Reviziya: qoldiqni aniq qiymatga keltirish (partiyalar orqali)."""
     product = Product.objects.select_for_update().get(pk=product.pk)
     target = _d(target_qty)
-    if target < ZERO:
-        raise ValidationError({"quantity_after": "Qoldiq manfiy bo'lishi mumkin emas."})
 
     current = batch_remaining_sum(product)
     cost = _d(unit_cost if unit_cost is not None else product.cost_price)
+
+    # Manfiy qoldiqdagi mahsulotni reviziya qilish mumkin: partiyalar nolga
+    # tushadi, kassadagi qoldiq esa kiritilgan manfiy songa tenglanadi.
+    if target < ZERO:
+        if current > ZERO:
+            consume_fifo(
+                product,
+                current,
+                reference_type="audit",
+                reference_id=audit_item.id if audit_item else None,
+                allow_negative=True,
+            )
+        product = Product.objects.select_for_update().get(pk=product.pk)
+        product.quantity = target
+        product.save(update_fields=["quantity", "updated_at"])
+        return target
+
     delta = target - current
 
     if delta > ZERO:

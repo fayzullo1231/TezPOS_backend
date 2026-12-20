@@ -352,10 +352,16 @@ class SaleViewSet(viewsets.ModelViewSet):
         return SaleSerializer
 
     def get_serializer_context(self):
-        ctx = {"request": self.request}
-        if self.action == "create":
-            ctx["allow_negative_stock"] = True
-        return ctx
+        # Qoldiqdan ko'p sotish mumkin: 2 ta qolsa 4 ta sotiladi, qoldiq manfiyga tushadi
+        # va keyingi sotuvda yana kamayadi.
+        return {"request": self.request, "allow_negative_stock": True}
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        replay = getattr(serializer.instance, "_idempotent_replay", False)
+        return Response(serializer.data, status=status.HTTP_200_OK if replay else status.HTTP_201_CREATED)
 
     def perform_create(self, serializer):
         shift = (
@@ -424,6 +430,13 @@ class SaleReturnViewSet(viewsets.ModelViewSet):
 
     def get_serializer_context(self):
         return {"request": self.request}
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        replay = getattr(serializer.instance, "_idempotent_replay", False)
+        return Response(serializer.data, status=status.HTTP_200_OK if replay else status.HTTP_201_CREATED)
 
     def perform_create(self, serializer):
         shift = (

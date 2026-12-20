@@ -126,6 +126,13 @@ class Sale(models.Model):
         indexes = [
             models.Index(fields=["tenant", "status", "completed_at"]),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "client_id"],
+                condition=~models.Q(client_id=""),
+                name="sale_tenant_client_id_uniq",
+            ),
+        ]
 
     def __str__(self):
         return f"#{self.receipt_number} — {self.total}"
@@ -216,6 +223,13 @@ class SaleReturn(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Qaytarish"
         verbose_name_plural = "Qaytarishlar"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "client_id"],
+                condition=~models.Q(client_id=""),
+                name="return_tenant_client_id_uniq",
+            ),
+        ]
 
     def __str__(self):
         return f"Qaytarish #{self.receipt_number} — {self.total}"
