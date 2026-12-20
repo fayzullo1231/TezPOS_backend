@@ -226,10 +226,12 @@ def consume_fifo(
         .filter(product_id=product.pk, qty_remaining__gt=0)
         .order_by("received_at", "batch_number", "created_at")
     )
-    available = sum((_d(b.qty_remaining) for b in batches), ZERO)
+    # Kassada ko'rinadigan qoldiq — Product.quantity. Partiya yig'indisi
+    # undan kam bo'lsa ham, onlayn sotuv shu qoldiqdan oshmasin.
+    sellable = before if before > ZERO else ZERO
 
-    if not allow_negative and qty > available:
-        raise InsufficientStockError(product, available, qty)
+    if not allow_negative and qty > sellable:
+        raise InsufficientStockError(product, sellable, qty)
 
     remaining = qty
     allocations: list[dict] = []
@@ -270,6 +272,21 @@ def consume_fifo(
             }
         )
         remaining -= take
+
+    # Partiya yetmasa ham sotilgan dona harakat jurnaliga to'liq yoziladi.
+    if remaining > ZERO:
+        _log_movement(
+            tenant=product.tenant,
+            product=product,
+            batch=None,
+            movement_type=StockMovement.TYPE_SALE,
+            quantity=remaining,
+            unit_cost=_d(product.cost_price),
+            reference_type=reference_type,
+            reference_id=reference_id or (sale_item.id if sale_item else None),
+            note="Partiyasiz chiqim",
+        )
+        remaining = ZERO
 
     # Yakuniy qoldiq = sotuvdan oldingi qoldiq − sotilgan miqdor (partiyalar
     # yig'indisidan qayta hisoblanmaydi: 13 bo'lsa 13 sotilsa 0, 0−1 = −1).

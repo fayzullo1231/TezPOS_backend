@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -8,6 +8,7 @@ from apps.catalog.fifo import InsufficientStockError, consume_fifo, stock_snapsh
 from apps.catalog.models import Product
 
 from .debt_utils import apply_customer_debt_delta, resolve_customer
+from .idempotency import normalize_client_id, replay_existing
 from .models import Customer, Sale, SaleItem, SaleItemBatch
 
 
@@ -135,6 +136,26 @@ class SaleSerializer(serializers.ModelSerializer):
         return getattr(obj, "_stock_updates", [])
 
     def create(self, validated_data):
+        try:
+            return self._create_sale(validated_data)
+        except IntegrityError:
+            client_id = normalize_client_id(validated_data.get("client_id"))
+            existing = Sale.objects.filter(
+                tenant=self.context["request"].user.tenant, client_id=client_id
+            ).first()
+            if not client_id or existing is None:
+                raise
+            return self._replay_sale(existing)
+
+    def _replay_sale(self, sale):
+        pids = list(sale.items.values_list("product_id", flat=True))
+        sale._stock_updates = stock_snapshot(
+            Product.objects.filter(tenant=sale.tenant, id__in=pids)
+        )
+        sale._idempotent_replay = True
+        return sale
+
+    def _create_sale(self, validated_data):
         items_data = validated_data.pop("items", [])
         customer_id = validated_data.pop("customer_id", None)
         customer_debt_before = validated_data.pop("customer_debt_before", None)
@@ -144,8 +165,15 @@ class SaleSerializer(serializers.ModelSerializer):
         shift = validated_data.pop("shift", None)
 
         customer_name = validated_data.get("customer_name", "")
+        client_id = normalize_client_id(validated_data.get("client_id"))
+        if client_id:
+            validated_data["client_id"] = client_id
 
         with transaction.atomic():
+            existing = replay_existing(Sale, tenant, client_id)
+            if existing:
+                return self._replay_sale(existing)
+
             customer = resolve_customer(
                 tenant,
                 customer=validated_data.get("customer"),
@@ -445,6 +473,11 @@ class SyncSaleSerializer(serializers.Serializer):
             tenant=request.user.tenant, client_id=client_id
         ).first()
         if existing:
+            pids = list(existing.items.values_list("product_id", flat=True))
+            existing._stock_updates = stock_snapshot(
+                Product.objects.filter(tenant=request.user.tenant, id__in=pids)
+            )
+            existing._idempotent_replay = True
             return existing
 
         created_at = validated_data.pop("created_at", None)

@@ -343,13 +343,15 @@ class ProductViewSet(TenantMixin, viewsets.ModelViewSet):
             mm = move_meta.get(key) or move_meta.get(str(sale.pk))
             if mm:
                 before = mm["stock_before"]
-                after = mm["stock_after"]
-                qty_sum = mm["quantity"]
+                # Harakat kam yozilgan bo'lsa ham sotilgan miqdor SaleItem dan olinadi.
+                if mm["quantity"] == qty:
+                    after = mm["stock_after"]
+                else:
+                    after = before - qty
             else:
                 before = approx_stock
                 after = approx_stock - qty
                 approx_stock = after
-                qty_sum = qty
             row = sales_map.get(key)
             when = sale.completed_at or sale.created_at
             if not row:
@@ -357,13 +359,14 @@ class ProductViewSet(TenantMixin, viewsets.ModelViewSet):
                     "sale_id": key,
                     "receipt_number": sale.receipt_number,
                     "completed_at": when,
-                    "quantity": qty_sum if mm else qty,
+                    "quantity": qty,
                     "stock_before": before,
                     "stock_after": after,
                 }
-            elif not mm:
+            else:
                 row["quantity"] += qty
-                row["stock_after"] = approx_stock
+                if not mm:
+                    row["stock_after"] = approx_stock
 
         # Faqat harakat bor, SaleItem yo‘q (eski yozuv) — qo‘shamiz
         for key, mm in move_meta.items():

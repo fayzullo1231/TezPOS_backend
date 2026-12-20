@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -58,6 +58,7 @@ class StockReceiptCreateSerializer(serializers.Serializer):
         child=serializers.UUIDField(), required=False, default=list
     )
     include_selling_price = serializers.BooleanField(default=True)
+    client_id = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     items = StockReceiptItemWriteSerializer(many=True)
 
     def validate_items(self, value):
@@ -66,12 +67,33 @@ class StockReceiptCreateSerializer(serializers.Serializer):
         return value
 
     def create(self, validated_data):
+        try:
+            return self._create_receipt(validated_data)
+        except IntegrityError:
+            client_id = str(validated_data.get("client_id") or "").strip()[:64]
+            existing = StockReceipt.objects.filter(
+                tenant=self.context["request"].user.tenant, client_id=client_id
+            ).first()
+            if not client_id or existing is None:
+                raise
+            return self._replay_receipt(existing)
+
+    def _replay_receipt(self, receipt):
+        pids = list(receipt.items.values_list("product_id", flat=True))
+        receipt._stock_updates = stock_snapshot(
+            Product.objects.filter(tenant=receipt.tenant, id__in=pids)
+        )
+        receipt._idempotent_replay = True
+        return receipt
+
+    def _create_receipt(self, validated_data):
         request = self.context["request"]
         tenant = request.user.tenant
         if not tenant:
             raise serializers.ValidationError({"detail": "Tenant topilmadi."})
 
         items_data = validated_data.pop("items")
+        client_id = str(validated_data.pop("client_id", "") or "").strip()[:64]
         price_list_ids = [str(x) for x in validated_data.pop("price_list_ids", [])]
         include_selling = validated_data.pop("include_selling_price", True)
         supplier_id = validated_data.pop("supplier_id", None)
@@ -88,6 +110,16 @@ class StockReceiptCreateSerializer(serializers.Serializer):
             supplier = Supplier.objects.filter(tenant=tenant, id=supplier_id).first()
 
         with transaction.atomic():
+            if client_id:
+                existing = (
+                    StockReceipt.objects.select_for_update()
+                    .filter(tenant=tenant, client_id=client_id)
+                    .order_by("created_at", "id")
+                    .first()
+                )
+                if existing:
+                    return self._replay_receipt(existing)
+
             last = (
                 StockReceipt.objects.filter(tenant=tenant)
                 .order_by("-receipt_number")
@@ -108,6 +140,7 @@ class StockReceiptCreateSerializer(serializers.Serializer):
                 payment_type=payment_type,
                 price_list_ids=price_list_ids,
                 include_selling_price=include_selling,
+                client_id=client_id,
                 completed_at=timezone.now(),
             )
 
@@ -231,6 +264,7 @@ class StockReceiptReadSerializer(serializers.ModelSerializer):
         model = StockReceipt
         fields = [
             "id",
+            "client_id",
             "receipt_number",
             "supplier",
             "supplier_name",

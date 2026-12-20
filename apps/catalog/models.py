@@ -242,6 +242,7 @@ class StockReceipt(models.Model):
     price_list_ids = models.JSONField(default=list, blank=True)
     include_selling_price = models.BooleanField(default=True)
     total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    client_id = models.CharField(max_length=64, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
@@ -249,6 +250,13 @@ class StockReceipt(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Kirim cheki"
         verbose_name_plural = "Kirim cheklari"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "client_id"],
+                condition=~models.Q(client_id=""),
+                name="receipt_tenant_client_id_uniq",
+            ),
+        ]
 
 
 class StockReceiptItem(models.Model):
