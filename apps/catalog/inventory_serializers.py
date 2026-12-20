@@ -161,12 +161,8 @@ class StockReceiptCreateSerializer(serializers.Serializer):
                 ).values_list("id", flat=True)
             )
             if valid_lists and not price_list_ids:
-                try:
-                    receipt.price_list_ids = [int(x) for x in valid_lists]
-                    receipt.save(update_fields=["price_list_ids"])
-                except (TypeError, ValueError):
-                    receipt.price_list_ids = list(valid_lists)
-                    receipt.save(update_fields=["price_list_ids"])
+                receipt.price_list_ids = list(valid_lists)
+                receipt.save(update_fields=["price_list_ids"])
 
             for row in items_data:
                 product = Product.objects.select_for_update().get(
@@ -369,12 +365,8 @@ class StockAuditCreateSerializer(serializers.Serializer):
                 ).values_list("id", flat=True)
             )
             if valid_lists and not price_list_ids:
-                try:
-                    audit.price_list_ids = [int(x) for x in valid_lists]
-                    audit.save(update_fields=["price_list_ids"])
-                except (TypeError, ValueError):
-                    audit.price_list_ids = list(valid_lists)
-                    audit.save(update_fields=["price_list_ids"])
+                audit.price_list_ids = list(valid_lists)
+                audit.save(update_fields=["price_list_ids"])
 
             for row in items_data:
                 product = Product.objects.select_for_update().get(

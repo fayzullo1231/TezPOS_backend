@@ -352,10 +352,9 @@ class SaleViewSet(viewsets.ModelViewSet):
         return SaleSerializer
 
     def get_serializer_context(self):
-        ctx = {"request": self.request}
-        # Onlayn kassa qoldiqdan ko'p sotolmaydi. Offline sync alohida yo'lda
-        # allaqachon berilgan molni yozadi.
-        return ctx
+        # Qoldiqdan ko'p sotish mumkin: 2 ta qolsa 4 ta sotiladi, qoldiq manfiyga tushadi
+        # va keyingi sotuvda yana kamayadi.
+        return {"request": self.request, "allow_negative_stock": True}
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

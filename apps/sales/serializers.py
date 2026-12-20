@@ -305,10 +305,7 @@ class SaleSerializer(serializers.ModelSerializer):
                 subtotal += line_total
 
                 if sale.status == Sale.STATUS_COMPLETED:
-                    allow_neg = bool(
-                        self.context.get("sync_allow_negative")
-                        or self.context.get("allow_negative_stock")
-                    )
+                    allow_neg = True
                     try:
                         consume_fifo(
                             product,

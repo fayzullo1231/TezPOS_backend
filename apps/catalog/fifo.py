@@ -226,8 +226,9 @@ def consume_fifo(
         .filter(product_id=product.pk, qty_remaining__gt=0)
         .order_by("received_at", "batch_number", "created_at")
     )
-    # Kassada ko'rinadigan qoldiq — Product.quantity. Partiya yig'indisi
-    # undan kam bo'lsa ham, onlayn sotuv shu qoldiqdan oshmasin.
+    # Kassada ko'rinadigan qoldiq — Product.quantity. allow_negative=False
+    # bo'lsa sotuv shu qoldiqdan oshmaydi. Kassa sotuvi allow_negative=True:
+    # qoldiq yetmasa ham ayiriladi va manfiy bo'lib kamayishda davom etadi.
     sellable = before if before > ZERO else ZERO
 
     if not allow_negative and qty > sellable:
@@ -449,11 +450,26 @@ def set_stock_absolute(
     """Reviziya: qoldiqni aniq qiymatga keltirish (partiyalar orqali)."""
     product = Product.objects.select_for_update().get(pk=product.pk)
     target = _d(target_qty)
-    if target < ZERO:
-        raise ValidationError({"quantity_after": "Qoldiq manfiy bo'lishi mumkin emas."})
 
     current = batch_remaining_sum(product)
     cost = _d(unit_cost if unit_cost is not None else product.cost_price)
+
+    # Manfiy qoldiqdagi mahsulotni reviziya qilish mumkin: partiyalar nolga
+    # tushadi, kassadagi qoldiq esa kiritilgan manfiy songa tenglanadi.
+    if target < ZERO:
+        if current > ZERO:
+            consume_fifo(
+                product,
+                current,
+                reference_type="audit",
+                reference_id=audit_item.id if audit_item else None,
+                allow_negative=True,
+            )
+        product = Product.objects.select_for_update().get(pk=product.pk)
+        product.quantity = target
+        product.save(update_fields=["quantity", "updated_at"])
+        return target
+
     delta = target - current
 
     if delta > ZERO:

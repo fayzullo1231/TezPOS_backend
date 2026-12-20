@@ -120,17 +120,26 @@ class StockIdempotencyTests(TestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.quantity, _dec("102.875"))
 
-    def test_online_oversell_rejected_and_report_uses_sale_qty(self):
-        response = self._sale("sale-over", qty="200")
-        self.assertEqual(response.status_code, 400, response.data)
+    def test_online_oversell_goes_negative_and_keeps_decreasing(self):
+        self.product.quantity = _dec("2")
+        self.product.save(update_fields=["quantity"])
+        first = self._sale("sale-over", qty="4")
+        self.assertEqual(first.status_code, 201, first.data)
         self.product.refresh_from_db()
-        self.assertEqual(self.product.quantity, _dec("100.375"))
+        self.assertEqual(self.product.quantity, _dec("-2"))
+
+        second = self._sale("sale-over-again", qty="3")
+        self.assertEqual(second.status_code, 201, second.data)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.quantity, _dec("-5"))
 
         sold = self._sale("sale-report", qty="1.125")
         self.assertEqual(sold.status_code, 201, sold.data)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.quantity, _dec("-6.125"))
         report = self.client.get(f"/api/catalog/products/{self.product.id}/today-sales/")
         self.assertEqual(report.status_code, 200, report.data)
-        self.assertEqual(_dec(report.data["sold_today"]), _dec("1.125"))
+        self.assertEqual(_dec(report.data["sold_today"]), _dec("8.125"))
         moved = sum(
             (
                 row.quantity
@@ -140,7 +149,7 @@ class StockIdempotencyTests(TestCase):
             ),
             _dec("0"),
         )
-        self.assertEqual(moved, _dec("1.125"))
+        self.assertEqual(moved, _dec("8.125"))
 
     def test_sync_oversell_logs_full_quantity(self):
         response = self.client.post(
